@@ -12,6 +12,8 @@ import sys  # 지금 쓰고 있는 파이썬의 위치를 알아내는 도구
 import tempfile  # 잠깐 쓰고 지울 임시 폴더를 만드는 도구
 import time  # 시간을 재고, 잠깐 기다리는 도구
 
+import streamlit as st  # 실행 결과를 화면에 보여주기 위한 도구
+
 # 출력이 너무 길면 화면이 멈출 수 있어서, 이 글자 수까지만 보여줍니다.
 MAX_OUTPUT_LENGTH = 10000
 
@@ -47,9 +49,10 @@ def run_code(code, timeout_seconds=5):
     ⚠️ 학습용입니다. 코드는 내 컴퓨터에서 실제로 실행되니, 이 앱을 인터넷에 공개하지 마세요.
 
     돌려주는 딕셔너리는 이렇게 생겼어요. 세 가지 정보를 이름표(키)를 붙여 한 상자에 담은 거예요.
-        {"output": "print로 나온 글자", "error": "에러 메시지", "timed_out": 시간초과면 True}
+        {"output": "print로 나온 글자", "error": "에러 메시지", "timed_out": 시간초과면 True,
+         "too_much_output": 출력이 너무 많아서 멈췄으면 True}
     """
-    result = {"output": "", "error": "", "timed_out": False}  # 기본값: 출력 없음, 에러 없음
+    result = {"output": "", "error": "", "timed_out": False, "too_much_output": False}  # 기본값: 출력 없음, 에러 없음
 
     # 실행할 프로그램에 넘겨줄 환경 변수를 복사합니다.
     # 단, ANTHROPIC_ 으로 시작하는 값(API 키, 토큰 등)은 모두 빼서
@@ -118,8 +121,26 @@ def run_code(code, timeout_seconds=5):
             "무한 반복(끝나지 않는 while 문 등)이 있는지 확인해 보세요.",
         )
     elif stop_reason == "출력 너무 많음":
+        result["too_much_output"] = True  # 채점할 때 정답이 아니라고 알려 주려고 표시해 둡니다
         result["error"] = add_message(
             result["error"],
             "출력이 너무 많아서 실행을 멈췄어요. print가 끝없이 반복되고 있지 않은지 확인해 보세요.",
         )
     return result
+
+
+# ----- 실행 결과를 화면에 보여주기 (연습문제 페이지의 두 탭이 함께 씁니다) -----
+
+
+def show_run_result(result, expected_output):
+    """실행 결과 딕셔너리를 화면에 보기 좋게 보여줍니다."""
+    st.subheader("🖥️ 실행 결과")
+    if result["output"]:  # 출력이 있으면
+        st.code(result["output"], language=None)
+        if result["output"].strip() == expected_output.strip():  # 예시 출력과 같으면
+            st.success("예시 출력과 똑같아요! 채점 버튼을 눌러 확인해 보세요.")
+    elif result["error"] == "":  # 출력도 에러도 없으면
+        st.info("출력된 내용이 없어요. print()를 썼는지 확인해 보세요.")
+    if result["error"]:  # 에러(또는 시간 초과)가 있으면
+        st.error("문제가 생겼어요. 아래 메시지를 읽어 보세요.")
+        st.code(result["error"], language=None)

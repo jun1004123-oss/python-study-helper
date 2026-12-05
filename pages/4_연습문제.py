@@ -1,18 +1,18 @@
 # 5단계: JSON(정해진 모양의 데이터)과 조건문(if)을 배우는 페이지입니다.
-# AI가 문제를 JSON으로 내 주면, 내가 코드를 써서 실행해 보고 채점까지 받아요.
+# 탭이 두 개 있어요.
+# - 📘 기초 문제집: 미리 준비된 20문제를 풀고, 출력을 비교해 자동으로 채점해요. (basic_tab.py, API 키 없이도 돼요)
+# - 🤖 AI 문제: AI가 문제를 JSON으로 내 주면, 내가 코드를 써서 실행해 보고 채점까지 받아요. (이 파일의 아래쪽)
 
 import streamlit as st  # 웹 화면을 만드는 도구
 
 import ai_helper  # AI에게 물어보는 도우미 모듈
+import basic_tab  # 기초 문제집 탭을 그리는 모듈
 import code_runner  # 내 코드를 실행하는 도우미 모듈
 
 st.set_page_config(page_title="연습문제", page_icon="📝")  # 탭 제목과 아이콘
 st.title("📝 연습문제")  # 큰 제목
-st.write("주제와 난이도를 고르면 AI가 문제를 내 줘요. 코드를 써서 실행해 보고 채점도 받아 보세요.")
+st.write("기초 문제집을 차근차근 풀거나, AI에게 새 문제를 받아 보세요. 코드를 실행해 보고 채점도 받을 수 있어요.")
 st.warning("⚠️ 이 페이지는 내가 쓴 코드를 내 컴퓨터에서 실제로 실행해요. 인터넷에 공개하지 마세요.")
-
-if not ai_helper.has_api_key():  # 키가 없으면
-    ai_helper.show_key_help()  # 안내를 보여주고 멈춥니다
 
 TOPICS = ["변수와 자료형", "조건문", "반복문", "리스트", "함수"]  # 고를 수 있는 주제
 LEVELS = ["아주 쉬움", "쉬움", "보통"]  # 고를 수 있는 난이도
@@ -93,48 +93,6 @@ def grade(problem, code, result):
         return ai_helper.ask_ai(prompt)  # 채점 결과 글 (실패하면 None)
 
 
-def show_run_result(result, expected_output):
-    """실행 결과 딕셔너리를 화면에 보기 좋게 보여줍니다."""
-    st.subheader("🖥️ 실행 결과")
-    if result["output"]:  # 출력이 있으면
-        st.code(result["output"], language=None)
-        if result["output"].strip() == expected_output.strip():  # 예시 출력과 같으면
-            st.success("예시 출력과 똑같아요! '채점받기'로 확인해 보세요.")
-    elif result["error"] == "":  # 출력도 에러도 없으면
-        st.info("출력된 내용이 없어요. print()를 썼는지 확인해 보세요.")
-    if result["error"]:  # 에러(또는 시간 초과)가 있으면
-        st.error("문제가 생겼어요. 아래 메시지를 읽어 보세요.")
-        st.code(result["error"], language=None)
-
-
-# ----- 1. 주제와 난이도를 고르고 문제 받기 -----
-topic = st.selectbox("주제", TOPICS)
-level = st.radio("난이도", LEVELS, horizontal=True)
-if st.button("문제 내줘", type="primary"):
-    new_problem = make_problem(topic, level)
-    if new_problem:  # 문제를 잘 받았으면 저장하고, 이전 코드와 결과는 지웁니다
-        st.session_state["problem"] = new_problem
-        st.session_state["user_code"] = STARTER_CODE
-        st.session_state["saved_code"] = STARTER_CODE
-        st.session_state["run_result"] = None
-        st.session_state["feedback"] = None
-
-problem = st.session_state["problem"]
-if problem is None:  # 아직 문제가 없으면 안내만 하고 멈춥니다
-    st.info("주제와 난이도를 고르고 '문제 내줘' 버튼을 눌러 보세요.")
-    st.stop()
-
-# ----- 2. 문제 보여주기 -----
-st.subheader(f"📌 {problem['title']}")
-st.markdown(problem["description"])
-st.write("**예시 출력** (정답 코드를 실행하면 이렇게 나와요)")
-st.code(problem["example_output"], language=None)
-with st.expander("💡 힌트 보기"):  # 눌러야 펼쳐지는 상자
-    st.markdown(problem["hint"])
-
-# ----- 3. 코드 쓰고 실행하기 -----
-st.caption("이 연습장에서는 input()을 쓸 수 없어요. 필요한 값은 변수에 직접 넣어 주세요.")
-
 # 입력칸(user_code)의 값은 다른 페이지에 다녀오면 Streamlit이 처음 값으로 되돌려 버려요.
 # 그래서 내 코드를 saved_code에 따로 저장해 두고, 입력칸을 그리기 직전에 다시 넣어 줍니다.
 def save_code():
@@ -142,27 +100,68 @@ def save_code():
     st.session_state["saved_code"] = st.session_state["user_code"]
 
 
-st.session_state["user_code"] = st.session_state["saved_code"]  # 저장해 둔 코드를 입력칸에 넣기
-code = st.text_area("내 코드", key="user_code", height=250, on_change=save_code)  # key로 session_state와 연결
-left, right = st.columns(2)  # 버튼 두 개를 나란히
-run_clicked = left.button("▶️ 실행해 보기")
-grade_clicked = right.button("✅ 채점받기")
+# ===== 탭 두 개 만들기 =====
+tab_basic, tab_ai = st.tabs(["📘 기초 문제집", "🤖 AI 문제"])
 
-if run_clicked or grade_clicked:  # 둘 중 하나라도 눌렀으면 먼저 실행합니다
-    if "input(" in code:  # input()을 썼다면 미리 알려줍니다
-        st.warning("input()은 이 연습장에서 쓸 수 없어서 EOFError가 나요. 값을 변수에 직접 넣어 보세요.")
-    with st.spinner("코드를 실행하는 중이에요... (최대 5초)"):
-        st.session_state["run_result"] = code_runner.run_code(code)
-    st.session_state["feedback"] = None  # 코드가 바뀌었을 수 있으니 이전 채점은 지웁니다
-    if grade_clicked:  # 채점 버튼이었다면 AI에게 채점도 받습니다
-        st.session_state["feedback"] = grade(problem, code, st.session_state["run_result"])
+with tab_basic:  # 이 안에서 그린 것은 첫 번째 탭에 나와요
+    basic_tab.show_basic_tab()  # 기초 문제집은 basic_tab.py 에 있어요
 
-if st.session_state["run_result"]:  # 마지막 실행 결과가 있으면 보여줍니다
-    show_run_result(st.session_state["run_result"], problem["example_output"])
-if st.session_state["feedback"]:  # 채점 결과가 있으면 보여줍니다
-    st.subheader("📝 채점 결과")
-    st.markdown(st.session_state["feedback"])
+# ===== 🤖 AI 문제 탭 =====
+# 주의: 이 탭은 꼭 파일의 "맨 마지막"에 있어야 해요.
+# 아래의 st.stop()은 그 뒤의 코드를 모두 멈추는데, 기초 문제집 탭은 이미 위에서 다 그려졌으니 괜찮아요.
+with tab_ai:
+    if not ai_helper.has_api_key():  # AI 문제는 API 키가 있어야 해요
+        ai_helper.show_key_help()  # 안내를 보여주고 멈춥니다
 
-# ----- 4. 정답 코드 (스스로 풀어 본 다음에!) -----
-with st.expander("🔑 정답 코드 보기 (먼저 스스로 풀어 보세요!)"):
-    st.code(problem["solution"], language="python")
+    # ----- 1. 주제와 난이도를 고르고 문제 받기 -----
+    topic = st.selectbox("주제", TOPICS)
+    level = st.radio("난이도", LEVELS, horizontal=True)
+    if st.button("문제 내줘", type="primary"):
+        new_problem = make_problem(topic, level)
+        if new_problem:  # 문제를 잘 받았으면 저장하고, 이전 코드와 결과는 지웁니다
+            st.session_state["problem"] = new_problem
+            st.session_state["user_code"] = STARTER_CODE
+            st.session_state["saved_code"] = STARTER_CODE
+            st.session_state["run_result"] = None
+            st.session_state["feedback"] = None
+
+    problem = st.session_state["problem"]
+    if problem is None:  # 아직 문제가 없으면 안내만 하고 멈춥니다
+        st.info("주제와 난이도를 고르고 '문제 내줘' 버튼을 눌러 보세요.")
+        st.stop()
+
+    # ----- 2. 문제 보여주기 -----
+    st.subheader(f"📌 {problem['title']}")
+    st.markdown(problem["description"])
+    st.write("**예시 출력** (정답 코드를 실행하면 이렇게 나와요)")
+    st.code(problem["example_output"], language=None)
+    with st.expander("💡 힌트 보기"):  # 눌러야 펼쳐지는 상자
+        st.markdown(problem["hint"])
+
+    # ----- 3. 코드 쓰고 실행하기 -----
+    st.caption("이 연습장에서는 input()을 쓸 수 없어요. 필요한 값은 변수에 직접 넣어 주세요.")
+
+    st.session_state["user_code"] = st.session_state["saved_code"]  # 저장해 둔 코드를 입력칸에 넣기
+    code = st.text_area("내 코드", key="user_code", height=250, on_change=save_code)  # key로 session_state와 연결
+    left, right = st.columns(2)  # 버튼 두 개를 나란히
+    run_clicked = left.button("▶️ 실행해 보기")
+    grade_clicked = right.button("✅ 채점받기")
+
+    if run_clicked or grade_clicked:  # 둘 중 하나라도 눌렀으면 먼저 실행합니다
+        if "input(" in code:  # input()을 썼다면 미리 알려줍니다
+            st.warning("input()은 이 연습장에서 쓸 수 없어서 EOFError가 나요. 값을 변수에 직접 넣어 보세요.")
+        with st.spinner("코드를 실행하는 중이에요... (최대 5초)"):
+            st.session_state["run_result"] = code_runner.run_code(code)
+        st.session_state["feedback"] = None  # 코드가 바뀌었을 수 있으니 이전 채점은 지웁니다
+        if grade_clicked:  # 채점 버튼이었다면 AI에게 채점도 받습니다
+            st.session_state["feedback"] = grade(problem, code, st.session_state["run_result"])
+
+    if st.session_state["run_result"]:  # 마지막 실행 결과가 있으면 보여줍니다
+        code_runner.show_run_result(st.session_state["run_result"], problem["example_output"])
+    if st.session_state["feedback"]:  # 채점 결과가 있으면 보여줍니다
+        st.subheader("📝 채점 결과")
+        st.markdown(st.session_state["feedback"])
+
+    # ----- 4. 정답 코드 (스스로 풀어 본 다음에!) -----
+    with st.expander("🔑 정답 코드 보기 (먼저 스스로 풀어 보세요!)"):
+        st.code(problem["solution"], language="python")
