@@ -5,6 +5,9 @@
 # 파일을 지우는 코드든, 무엇이든 그대로 실행될 수 있어요.
 # 시간 제한은 '끝나지 않는 반복'만 막아 줄 뿐, 위험한 코드를 막아 주지는 못합니다.
 # 그래서 이 앱은 혼자 공부할 때 내 컴퓨터에서만 쓰고, 절대 인터넷에 공개하면 안 돼요!
+#
+# input()도 쓸 수 있어요. 화면의 '입력값' 칸에 한 줄에 하나씩 적은 값을 input()이 차례로 받아 가요.
+# (input()을 바꿔 끼우는 일은 runner_wrapper.py 가 해요)
 
 import os  # 환경 변수와 파일 경로를 다루는 도구
 import subprocess  # 다른 프로그램(여기서는 파이썬)을 실행하는 도구
@@ -20,6 +23,9 @@ MAX_OUTPUT_LENGTH = 10000
 # 출력 파일이 이 크기(바이트)보다 커지면 실행을 멈춥니다. (1,000,000 바이트 = 약 1MB)
 # 끝없이 print 하는 코드는 5초 만에 몇 GB를 만들 수 있어서, 컴퓨터가 멈추지 않게 막아 줘요.
 MAX_FILE_SIZE = 1_000_000
+
+# input()을 처리해 주는 도우미 프로그램(runner_wrapper.py)의 위치. 이 파일과 같은 폴더에 있어요.
+WRAPPER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner_wrapper.py")
 
 
 def shorten(text):
@@ -43,12 +49,18 @@ def add_message(error_text, message):
     return message
 
 
-def run_code(code, timeout_seconds=5):
+def run_code(code, timeout_seconds=5, stdin_text="", show_input=True):
     """파이썬 코드(code)를 따로 실행하고, 결과를 딕셔너리로 돌려줍니다.
 
     ⚠️ 학습용입니다. 코드는 내 컴퓨터에서 실제로 실행되니, 이 앱을 인터넷에 공개하지 마세요.
 
-    돌려주는 딕셔너리는 이렇게 생겼어요. 세 가지 정보를 이름표(키)를 붙여 한 상자에 담은 거예요.
+    stdin_text: input()에 건네줄 값들. 한 줄에 하나씩 적어요. (예: "철수\n15\n")
+                input()을 부를 때마다 위에서부터 한 줄씩 가져가요.
+    show_input: True 면 터미널처럼 input()의 안내 문구와 입력값이 출력에 보여요. (실행해 보기)
+                    예) input("이름: ") 에 "철수"를 주면 출력에 "이름: 철수" 한 줄이 생겨요.
+                False 면 둘 다 보이지 않고 print 로 출력한 내용만 남아요. (채점할 때 쓰는 방식)
+
+    돌려주는 딕셔너리는 이렇게 생겼어요. 네 가지 정보를 이름표(키)를 붙여 한 상자에 담은 거예요.
         {"output": "print로 나온 글자", "error": "에러 메시지", "timed_out": 시간초과면 True,
          "too_much_output": 출력이 너무 많아서 멈췄으면 True}
     """
@@ -68,25 +80,41 @@ def run_code(code, timeout_seconds=5):
         with open(file_path, "w", encoding="utf-8") as file:  # 파일을 열어서
             file.write(code)  # 코드를 저장합니다
 
+        # input()에 줄 값들도 파일로 저장해 둡니다. 실행할 때 이 파일을 "키보드 입력" 대신 연결해요.
+        input_path = os.path.join(temp_dir, "input.txt")
+        with open(input_path, "w", encoding="utf-8") as file:
+            file.write(stdin_text)
+
         # 출력과 에러는 메모리가 아니라 임시 폴더 안의 파일에 모읍니다.
         # (메모리에 모으면, 끝없이 print 하는 코드 때문에 앱이 몇 GB를 쓰다 멈출 수 있어요)
         output_path = os.path.join(temp_dir, "output.txt")
         error_path = os.path.join(temp_dir, "error.txt")
 
-        # 실행할 명령: [파이썬 위치, 옵션들, 파일 경로]
+        if show_input:
+            input_mode = "show"  # 안내 문구와 입력값을 보여주기
+        else:
+            input_mode = "hide"  # 둘 다 숨기기 (채점용)
+
+        # 실행할 명령: [파이썬 위치, 옵션들, 도우미 프로그램, 내 코드 파일 이름, 보여주기/숨기기]
+        # 내 코드를 바로 실행하지 않고, runner_wrapper.py 가 input()을 바꿔 끼운 다음 내 코드를 실행해요.
         # -I       : 다른 설정의 영향을 받지 않는 '격리 모드'로 실행
         # -u       : print 결과를 모아 두지 않고 바로 내보냄
         #            (그래야 시간 초과로 멈춰도 그 전까지의 출력을 볼 수 있어요)
-        # -X utf8  : 한글이 깨지지 않게 UTF-8로 출력
+        # -X utf8  : 한글이 깨지지 않게 UTF-8로 입출력
         #            (-I 모드는 PYTHONIOENCODING 같은 환경 변수를 무시해서, 이 옵션으로 정해 줍니다)
-        command = [sys.executable, "-I", "-u", "-X", "utf8", file_path]
-        with open(output_path, "w") as output_file, open(error_path, "w") as error_file:
+        # "my_code.py" 는 임시 폴더 기준의 짧은 이름이라, 에러에 긴 폴더 경로 대신 이 이름만 나와요.
+        command = [sys.executable, "-I", "-u", "-X", "utf8", WRAPPER_PATH, "my_code.py", input_mode]
+        with (
+            open(output_path, "w") as output_file,
+            open(error_path, "w") as error_file,
+            open(input_path, "rb") as input_file,
+        ):
             process = subprocess.Popen(
                 command,
                 stdout=output_file,  # print 결과는 output.txt 로
                 stderr=error_file,  # 에러 메시지는 error.txt 로
+                stdin=input_file,  # 키보드 입력 대신 input.txt 를 연결 → input()이 한 줄씩 읽어요
                 cwd=temp_dir,  # 임시 폴더 안에서 실행합니다
-                stdin=subprocess.DEVNULL,  # 키보드 입력은 없음 → input()을 쓰면 EOFError
                 env=child_env,  # API 키를 뺀 환경 변수
             )
 
@@ -132,13 +160,26 @@ def run_code(code, timeout_seconds=5):
 # ----- 실행 결과를 화면에 보여주기 (연습문제 페이지의 두 탭이 함께 씁니다) -----
 
 
-def show_run_result(result, expected_output):
-    """실행 결과 딕셔너리를 화면에 보기 좋게 보여줍니다."""
+def show_run_result(result, expected_output, uses_input=False, has_grade_button=True):
+    """실행 결과 딕셔너리를 화면에 보기 좋게 보여줍니다.
+
+    uses_input: True 면 "input() 안내 문구와 입력값도 출력에 보여요"라는 설명을 함께 보여줍니다.
+    has_grade_button: True 면 성공 메시지가 "채점 버튼을 눌러 확인해 보세요"를 안내합니다.
+        채점 버튼이 없는 페이지(문법 노트)에서는 False 로 두어 그 안내가 나오지 않게 합니다.
+    """
     st.subheader("🖥️ 실행 결과")
+    if uses_input:
+        st.caption(
+            "실행해 보기에서는 터미널처럼 input()의 안내 문구와 내가 넣은 값도 함께 보여요. "
+            "채점할 때는 이 둘을 빼고 print로 출력한 내용만 비교해요."
+        )
     if result["output"]:  # 출력이 있으면
         st.code(result["output"], language=None)
         if result["output"].strip() == expected_output.strip():  # 예시 출력과 같으면
-            st.success("예시 출력과 똑같아요! 채점 버튼을 눌러 확인해 보세요.")
+            if has_grade_button:  # 채점 버튼이 있는 페이지라면 채점을 안내합니다
+                st.success("예시 출력과 똑같아요! 채점 버튼을 눌러 확인해 보세요.")
+            else:  # 채점 버튼이 없는 페이지라면 간단히 알려 줍니다
+                st.success("예상 출력과 똑같아요!")
     elif result["error"] == "":  # 출력도 에러도 없으면
         st.info("출력된 내용이 없어요. print()를 썼는지 확인해 보세요.")
     if result["error"]:  # 에러(또는 시간 초과)가 있으면

@@ -9,7 +9,7 @@ import streamlit as st  # 웹 화면을 만드는 도구
 
 import ai_helper  # AI에게 물어보는 도우미 모듈 (피드백 받을 때만 씀)
 import code_runner  # 내 코드를 실행하는 도우미 모듈
-import exercises  # 기초 문제 20개가 들어 있는 모듈
+import exercises  # 기초 문제들이 들어 있는 모듈
 
 # progress.json 은 이 파일(basic_tab.py)과 같은 폴더(프로젝트 폴더)에 만들어요.
 # __file__ 은 "지금 이 파일의 위치"예요. 앱을 어느 폴더에서 실행해도 같은 곳에 저장돼요.
@@ -126,6 +126,11 @@ def save_basic_code(problem_id):
     st.session_state["basic_codes"][problem_id] = st.session_state["basic_user_code"]
 
 
+def save_basic_input(problem_id):
+    """'입력값' 칸의 글자를 문제별 저장 상자(basic_inputs)에 복사해 둡니다."""
+    st.session_state["basic_inputs"][problem_id] = st.session_state["basic_user_input"]
+
+
 def reset_progress():
     """진도를 모두 지우고 저장합니다. (내가 쓴 코드는 그대로 둬요)"""
     st.session_state["basic_solved"].clear()  # 리스트를 비우고
@@ -139,10 +144,15 @@ def reset_progress():
 
 def ask_feedback(problem, code, result):
     """틀린 코드에 대한 AI 피드백 글을 받아 옵니다. 실패하면 None."""
+    stdin_text = problem.get("stdin", "")  # 채점에 쓴 입력값 (없으면 빈 글자)
     prompt = f"""초보자가 아래 연습문제를 풀었는데 출력이 정답과 달라요. 도와주세요.
 
 [문제] {problem["title"]}
 {problem["description"]}
+
+[채점할 때 input()에 준 값 (한 줄에 하나씩)]
+{stdin_text or "(없음)"}
+(채점할 때는 input()의 안내 문구와 입력값은 출력에 넣지 않고, print로 출력한 내용만 비교해요.)
 
 [기대 출력]
 {problem["expected_output"]}
@@ -165,7 +175,7 @@ def ask_feedback(problem, code, result):
 
 def show_basic_tab():
     """기초 문제집 탭 전체를 그립니다."""
-    problems = exercises.BASIC_PROBLEMS  # 문제 20개가 담긴 리스트
+    problems = exercises.BASIC_PROBLEMS  # 모든 기초 문제가 담긴 리스트
 
     # 기억 상자(session_state)에 기본값 넣기 (처음 한 번만)
     if "basic_solved" not in st.session_state:
@@ -174,6 +184,8 @@ def show_basic_tab():
         st.session_state["basic_current_id"] = problems[0]["id"]  # 첫 문제부터
     if "basic_codes" not in st.session_state:
         st.session_state["basic_codes"] = {}  # {문제 id: 내 코드}
+    if "basic_inputs" not in st.session_state:
+        st.session_state["basic_inputs"] = {}  # {문제 id: '입력값' 칸의 글자}
     if "basic_result" not in st.session_state:
         st.session_state["basic_result"] = None  # 마지막 실행/채점 결과
     if "basic_feedback" not in st.session_state:
@@ -222,7 +234,13 @@ def show_basic_tab():
     # ----- 문제 보여주기 -----
     st.subheader(f"📌 {problem['title']}")
     st.markdown(problem["description"])
-    st.write("**기대 출력** (정답 코드를 실행하면 이렇게 나와요)")
+    grading_input = problem.get("stdin", "")  # 채점할 때 input()에 줄 값 (없는 문제는 빈 글자)
+    if grading_input:  # input()을 쓰는 문제라면
+        st.write("**채점할 때 쓰는 입력값** (input()이 위에서부터 한 줄씩 받아 가요)")
+        st.code(grading_input, language=None)
+        st.write("**기대 출력** (정답 코드를 실행하면 이렇게 나와요. input 안내 문구와 입력값은 빼고 print 출력만)")
+    else:
+        st.write("**기대 출력** (정답 코드를 실행하면 이렇게 나와요)")
     st.code(problem["expected_output"], language=None)
     with st.expander("💡 힌트 보기"):
         st.markdown(problem["hint"])
@@ -239,15 +257,36 @@ def show_basic_tab():
         on_change=save_basic_code,
         args=(problem_id,),  # 어느 문제의 코드인지 알려 줍니다
     )
+
+    # '입력값' 칸: input()에 줄 값을 한 줄에 하나씩 적어요. 처음에는 문제에 정해진 값으로 채워 둡니다.
+    inputs = st.session_state["basic_inputs"]
+    if problem_id not in inputs:
+        inputs[problem_id] = grading_input
+    st.session_state["basic_user_input"] = inputs[problem_id]  # 이 문제의 입력값을 칸에 넣기
+    user_input = st.text_area(
+        "⌨️ 입력값 (한 줄에 하나씩)",
+        key="basic_user_input",
+        height=80,
+        on_change=save_basic_input,
+        args=(problem_id,),
+    )
+    st.caption(
+        "input()을 부를 때마다 이 칸의 값을 위에서부터 한 줄씩 차례로 받아 가요. "
+        "'실행해 보기'는 이 칸의 값을 쓰고, '채점하기'는 문제에 정해진 입력값으로 해요."
+    )
+
     left, right = st.columns(2)
     run_clicked = left.button("▶️ 실행해 보기", key="basic_run")
     grade_clicked = right.button("✅ 채점하기", key="basic_grade", type="primary")
 
     if run_clicked or grade_clicked:  # 둘 중 하나를 눌렀으면 코드를 실행합니다
-        if "input(" in code:  # input()을 썼다면 미리 알려줍니다
-            st.warning("input()은 이 연습장에서 쓸 수 없어서 EOFError가 나요. 값을 변수에 직접 넣어 보세요.")
         with st.spinner("코드를 실행하는 중이에요... (최대 5초)"):
-            result = code_runner.run_code(code)
+            if grade_clicked:
+                # 채점: 문제에 정해진 입력값으로, input()의 안내 문구와 입력값은 출력하지 않고 실행해요
+                result = code_runner.run_code(code, stdin_text=grading_input, show_input=False)
+            else:
+                # 실행해 보기: 내가 적은 입력값으로, 터미널처럼 안내 문구와 입력값도 보여주며 실행해요
+                result = code_runner.run_code(code, stdin_text=user_input, show_input=True)
         correct = is_correct(result, problem["expected_output"])
         st.session_state["basic_result"] = {
             "problem_id": problem_id,  # 어느 문제의 결과인지
@@ -268,7 +307,7 @@ def show_basic_tab():
     if last is not None and last["problem_id"] == problem_id:
         result = last["run"]
         if not last["graded"]:  # 그냥 실행이었으면
-            code_runner.show_run_result(result, problem["expected_output"])
+            code_runner.show_run_result(result, problem["expected_output"], uses_input="input(" in code)
         elif last["correct"]:  # 채점했는데 정답이면
             st.success("✅ 정답이에요! 잘했어요.")
             if st.session_state.pop("basic_celebrate", False):  # 방금 맞혔으면
@@ -278,6 +317,8 @@ def show_basic_tab():
                 st.code(result["error"], language=None)
         else:  # 채점했는데 틀렸으면
             st.error("❌ 아직 정답이 아니에요. 내 출력과 기대 출력을 비교해 보세요.")
+            if grading_input:  # input()을 쓰는 문제라면 채점 방식도 알려줍니다
+                st.caption("채점은 문제에 정해진 입력값으로 실행하고, input 안내 문구와 입력값은 빼고 비교했어요.")
             mine, expected = st.columns(2)  # 나란히 두 칸
             mine.write("**내 출력**")
             mine.code(result["output"] or "(출력 없음)", language=None)
